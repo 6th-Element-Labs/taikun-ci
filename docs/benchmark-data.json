@@ -1,0 +1,205 @@
+{
+  "method": "Provider-reported execution lifetime multiplied by provisioned container vCPU/GiB and regional gross list rates. Resource totals include sidecars. Source-identical benchmark rows all exceed the one-minute minimum; this historical estimate uses observed fractional seconds. Net invoice charges and discounts unavailable.",
+  "region": "us-central1",
+  "rate_date_utc": "2026-12-28",
+  "vcpu_second_usd": 1.8e-05,
+  "gib_second_usd": 2e-06,
+  "fixed_source": [
+    {
+      "sample": "A",
+      "same_source_and_required_suite": true,
+      "all_runs_passed": true,
+      "github_hosted_billable_objects_empty": true,
+      "before": [
+        {
+          "elapsed_seconds": 1128.187878,
+          "vcpus": 5.0,
+          "memory_gib": 9.0
+        }
+      ],
+      "after": [
+        {
+          "elapsed_seconds": 822.084543,
+          "vcpus": 5.0,
+          "memory_gib": 9.0
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "same_source_and_required_suite": true,
+      "all_runs_passed": true,
+      "github_hosted_billable_objects_empty": true,
+      "before": [
+        {
+          "elapsed_seconds": 65.698401,
+          "vcpus": 6.0,
+          "memory_gib": 17.5
+        },
+        {
+          "elapsed_seconds": 995.112246,
+          "vcpus": 6.0,
+          "memory_gib": 17.5
+        },
+        {
+          "elapsed_seconds": 151.808339,
+          "vcpus": 6.0,
+          "memory_gib": 17.5
+        },
+        {
+          "elapsed_seconds": 997.128954,
+          "vcpus": 6.0,
+          "memory_gib": 17.5
+        },
+        {
+          "elapsed_seconds": 91.523609,
+          "vcpus": 6.0,
+          "memory_gib": 17.5
+        }
+      ],
+      "after": [
+        {
+          "elapsed_seconds": 113.99939,
+          "vcpus": 1.0,
+          "memory_gib": 4.0
+        },
+        {
+          "elapsed_seconds": 1085.148679,
+          "vcpus": 4.0,
+          "memory_gib": 9.5
+        },
+        {
+          "elapsed_seconds": 210.141339,
+          "vcpus": 1.0,
+          "memory_gib": 4.0
+        },
+        {
+          "elapsed_seconds": 1007.326718,
+          "vcpus": 4.0,
+          "memory_gib": 9.5
+        },
+        {
+          "elapsed_seconds": 99.995502,
+          "vcpus": 1.0,
+          "memory_gib": 4.0
+        }
+      ]
+    }
+  ],
+  "rollout_comparisons": {
+    "method": "Observed gross compute plus estimated disk on two actual runs in each period. Source versions and admission loads differ; not a controlled fixed-source comparison.",
+    "rows": [
+      {
+        "sample": "1",
+        "before_usd": 0.16370261,
+        "after_usd": 0.07886332,
+        "before_run_count": 2,
+        "after_run_count": 2
+      },
+      {
+        "sample": "2",
+        "before_usd": 0.46354237,
+        "after_usd": 0.26384477,
+        "before_run_count": 2,
+        "after_run_count": 2
+      },
+      {
+        "sample": "3",
+        "before_usd": 0.15792114,
+        "after_usd": 0.14683733,
+        "before_run_count": 2,
+        "after_run_count": 2
+      },
+      {
+        "sample": "4",
+        "before_usd": 0.40324714,
+        "after_usd": 0.32405518,
+        "before_run_count": 2,
+        "after_run_count": 2
+      },
+      {
+        "sample": "5",
+        "before_usd": 0.38241921,
+        "after_usd": 0.23979229,
+        "before_run_count": 2,
+        "after_run_count": 2
+      },
+      {
+        "sample": "6",
+        "before_usd": 0.1386934,
+        "after_usd": 0.14850596,
+        "before_run_count": 2,
+        "after_run_count": 2
+      }
+    ]
+  },
+  "public_synthetic_proof": {
+    "date_utc": "2026-12-28",
+    "executable_package_sha256": "23bdf41d1a6f3316734d6a10c00fab2ec397afe1fa453852aecbf2c25356db27",
+    "package_files": [
+      "deploy.py",
+      "examples/budget.json",
+      "examples/ci/test.sh",
+      "examples/private-ci.yml",
+      "examples/repositories.json",
+      "install.py",
+      "prepare-images.py",
+      "report-cost.py",
+      "starter.py",
+      "tests/test_budget.py",
+      "tests/test_deployment.py",
+      "tests/test_starter_policy.py"
+    ],
+    "test_count_per_full_run": 41,
+    "execution_method": "Four disposable direct Cloud Run Jobs, no GitHub Actions workflow or hosted runner. Two full runs versus one small syntax/JSON/shell admission and one full run. Runtime observed from provider terminal timestamps, rounded up to whole seconds with a 60-second minimum.",
+    "rows": [
+      {
+        "mode": "baseline-1",
+        "kind": "full",
+        "elapsed_seconds": 50.90909,
+        "minimum_rounded_seconds": 60,
+        "vcpus": 2,
+        "memory_gib": 8,
+        "gross_compute_usd": 0.0031200000000000004,
+        "tests": 41,
+        "pass": true
+      },
+      {
+        "mode": "baseline-2",
+        "kind": "full",
+        "elapsed_seconds": 56.937827,
+        "minimum_rounded_seconds": 60,
+        "vcpus": 2,
+        "memory_gib": 8,
+        "gross_compute_usd": 0.0031200000000000004,
+        "tests": 41,
+        "pass": true
+      },
+      {
+        "mode": "optimized-admission",
+        "kind": "pr",
+        "elapsed_seconds": 52.845144,
+        "minimum_rounded_seconds": 60,
+        "vcpus": 1,
+        "memory_gib": 4,
+        "gross_compute_usd": 0.0015600000000000002,
+        "tests": null,
+        "pass": true
+      },
+      {
+        "mode": "optimized-full",
+        "kind": "full",
+        "elapsed_seconds": 68.801569,
+        "minimum_rounded_seconds": 69,
+        "vcpus": 2,
+        "memory_gib": 8,
+        "gross_compute_usd": 0.003588,
+        "tests": 41,
+        "pass": true
+      }
+    ],
+    "before_usd": 0.006240000000000001,
+    "after_usd": 0.005148,
+    "reduction_percent": 17.5
+  }
+}

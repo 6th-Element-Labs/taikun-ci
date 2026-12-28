@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +18,7 @@ def load(name):
 
 deploy = load('deploy')
 report = load('report-cost')
+installer = load('install')
 
 
 class DeploymentTest(unittest.TestCase):
@@ -34,7 +37,36 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(template["template"]["spec"]["maxRetries"], 0)
             self.assertNotIn("volumes", template["template"]["spec"])
         self.assertEqual(limits["profiles"]["taikun-ci-runner-pr"]["rate_micros_per_second"], 26)
+        self.assertEqual(limits["unit_rates"], {"cpu": 18, "memory": 2})
         self.assertEqual(service["spec"]["template"]["metadata"]["annotations"]["autoscaling.knative.dev/minScale"], "0")
+
+    def test_installer_only_accepts_private_repository_and_exact_blob(self):
+        repo = {"id": 123, "full_name": "example/private", "private": True}
+        blob = "a" * 40
+        policy = installer.repository_policy(repo, blob)["example/private"]
+        self.assertEqual(policy["workflow_blobs"], [blob])
+        self.assertEqual(policy["pr_admission_blobs"], [blob])
+        with self.assertRaises(ValueError):
+            installer.repository_policy(dict(repo, private=False), blob)
+        with self.assertRaises(ValueError):
+            installer.repository_policy(repo, "0" * 40)
+
+    def test_installer_dry_run_does_not_contact_providers(self):
+        args = ["install.py", "--project", "example-ci", "--repo", "example/private",
+                "--workflow-sha", "a" * 40, "--app-secret-file", "/tmp/secret.json",
+                "--config-dir", "/tmp/private-config"]
+        with patch("sys.argv", args), patch.object(installer, "command") as command:
+            installer.main()
+        command.assert_not_called()
+
+    def test_private_configuration_is_created_once(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "budget.json"
+            installer.write_private(path, {"daily_micros": 1})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                installer.write_private(path, {"daily_micros": 2})
+            self.assertEqual(json.loads(path.read_text()), {"daily_micros": 1})
 
     def test_cost_allocation_keeps_unobserved_measurement(self):
         rows = [{"execution":"runner-a", "profile":"runner", "cpu_weight":100, "memory_weight":200}]

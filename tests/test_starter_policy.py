@@ -83,6 +83,26 @@ class StarterPolicyTest(unittest.TestCase):
         self.assertEqual(targets, [])
         reserve.assert_called_once_with("fake", 7, "runner", None, 8, 1)
 
+    def test_budget_releases_reservation_when_job_cancels_before_cloud_request(self):
+        reservation = {"prefix": "budget/organization/month", "reservation": {"job_id": 8}}
+        with patch.object(starter, "reserve_budget", return_value=reservation), \
+             patch.object(starter, "settle_budget") as settle:
+            result, targets, _ = self.route(cancel_stage=2)
+        self.assertEqual(result, "job no longer queued")
+        self.assertEqual(targets, [])
+        settle.assert_called_once_with("fake", reservation["prefix"], [
+            {"reservation": reservation["reservation"], "actual_micros": 0,
+             "basis": "controller_no_launch_attempt"}])
+
+    def test_budget_preserves_reservation_after_cloud_request(self):
+        reservation = {"prefix": "budget/organization/month", "reservation": {"job_id": 8}}
+        with patch.object(starter, "reserve_budget", return_value=reservation), \
+             patch.object(starter, "settle_budget") as settle:
+            result, targets, _ = self.route(cancel_stage=3)
+        self.assertEqual(result, "started")
+        self.assertEqual(len(targets), 1)
+        settle.assert_not_called()
+
     def test_cost_receipt_records_execution_without_service_response(self):
         receipts = []
         result, _ = self.route(receipt=receipts)
