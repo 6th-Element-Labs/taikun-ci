@@ -6,3 +6,9 @@ repositories.json
 budget.json
 !examples/repositories.json
 !examples/budget.json
+
+# Python packaging artifacts
+build/
+dist/
+*.egg-info/
+.venv/

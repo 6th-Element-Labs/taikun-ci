@@ -53,6 +53,8 @@ def install(args):
 
     repo = json.loads(command("gh", "api", "repos/" + args.repo))
     policies = repository_policy(repo, args.workflow_sha)
+    if getattr(args, "expected_repo_id", repo["id"]) != repo["id"]:
+        raise ValueError("The approved repository identity has changed")
     workflow_path = "repos/" + repo["full_name"] + "/contents/.github/workflows/private-ci.yml"
     workflow = json.loads(command("gh", "api", workflow_path + "?ref=" + quote(repo["default_branch"], safe="")))
     if workflow.get("sha") != args.workflow_sha:
@@ -119,13 +121,15 @@ def install(args):
     if set(images) != {"runner", "controller"}:
         raise RuntimeError("Image preparation did not return both immutable references")
     write_private(config_dir / "images.json", images)
-    print(command(sys.executable, str(ROOT / "deploy.py"), "--project", args.project, "--region", args.region,
+    endpoint = command(sys.executable, str(ROOT / "deploy.py"), "--project", args.project, "--region", args.region,
                   "--bucket", bucket, "--runner-service-account", runner, "--controller-service-account", controller,
                   "--app-secret", SECRET, "--runner-image", images["runner"], "--controller-image", images["controller"],
                   "--repositories", str(config_dir / "repositories.json"), "--budget", str(config_dir / "budget.json"),
-                  "--cpu-rate", str(args.cpu_rate), "--memory-rate", str(args.memory_rate), "--apply"))
+                  "--cpu-rate", str(args.cpu_rate), "--memory-rate", str(args.memory_rate), "--apply")
+    print(endpoint)
     print("Private configuration:", config_dir)
     print("Set the GitHub App webhook to the printed URL, then qualify a synthetic private PR.")
+    return endpoint.splitlines()[-1].strip()
 
 
 def main():
