@@ -3,12 +3,15 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import subprocess
 import tempfile
 import time
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -186,23 +189,217 @@ def effective_budget_limit(scope, period, key):
     return limit, approval
 
 
-def reserve_budget(token, repo_id, profile, timeout, job_id, attempt):
-    """Reserve worst-case runner compute before asking GitHub for a runner.
-
-    No estimate is refunded based on PR-controlled evidence. A failed or
-    ambiguous launch retains its reservation. A new attempt needs capacity.
-    The UTC admission date is charged for the full reservation, even when a
-    task continues after midnight. Provider charges and storage are separate.
-    """
+def budget_scope(repo_id):
     scope = BUDGET_POLICY.get("repositories", {}).get(str(repo_id))
+    return BUDGET_POLICY.get("default") if scope is None else scope
+
+
+def budget_prefix(scope, month):
+    name = scope["scope"]
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", name):
+        raise ValueError("Invalid CI budget scope")
+    return f"ci-budget-counters/{name}/{month}"
+
+
+def reservation_key(reservation):
+    return f"{reservation['repository_id']}/{reservation['job_id']}/{reservation['attempt']}"
+
+
+def reservation_state(record):
+    state = {key: record[key] for key in ("repository_id", "job_id", "attempt", "profile", "day",
+                                         "reservation_micros", "sequence")}
+    if "unit_rates" in record:
+        state["unit_rates"] = record["unit_rates"]
+    return state
+
+
+def budget_pending(token, prefix, sequence, last):
+    """Recover outstanding reservations from a checkpoint and any legacy writers.
+
+    An old revision can append a reservation while traffic moves to the new
+    revision. Its record lacks the pending snapshot, but preserves the totals.
+    Replay only that legacy suffix from the last checkpoint.
+    """
+    legacy = []
+    while sequence and "pending" not in last:
+        legacy.append(reservation_state(last))
+        sequence -= 1
+        last = budget_entry(token, prefix, sequence) if sequence else None
+        if sequence and last is None:
+            raise ValueError("Missing CI budget ledger entry")
+    pending = dict(last["pending"]) if last is not None else {}
+    for reservation in reversed(legacy):
+        key = reservation_key(reservation)
+        if key in pending:
+            raise ValueError("Duplicate CI budget reservation")
+        pending[key] = reservation
+    return pending
+
+
+def budget_totals(days, monthly, pending, day):
+    outstanding = sum(item["reservation_micros"] for item in pending.values())
+    daily_outstanding = sum(item["reservation_micros"] for item in pending.values() if item["day"] == day)
+    today = days.get(day, 0)
+    if (any(type(value) is not int or value < 0 for value in (*days.values(), monthly, outstanding, daily_outstanding))
+            or sum(days.values()) != monthly or outstanding > monthly or daily_outstanding > today):
+        raise ValueError("Invalid CI budget ledger total")
+    return {"daily_micros": today, "monthly_micros": monthly,
+            "daily_settled_micros": today - daily_outstanding, "monthly_settled_micros": monthly - outstanding,
+            "daily_outstanding_micros": daily_outstanding, "monthly_outstanding_micros": outstanding}
+
+
+def configured_unit_rates(rates=None):
+    if rates is None:
+        rates = BUDGET_POLICY.get("unit_rates", {"cpu": 18, "memory": 2})
+    if any(type(rates.get(key)) is not int or rates[key] <= 0 for key in ("cpu", "memory")):
+        raise ValueError("Invalid CI regional unit rates")
+    return {"cpu": rates["cpu"], "memory": rates["memory"]}
+
+
+def execution_rate(execution, reservation):
+    """Gross current regional list-price microdollars per second.
+
+    Read actual provisioned resources from Cloud Run, not workflow inputs.
+    Unknown resource units must leave the reservation in place.
+    """
+    rates = configured_unit_rates(reservation.get("unit_rates"))
+    rate = Decimal(0)
+    for container in execution["template"]["containers"]:
+        limits = container["resources"]["limits"]
+        cpu_value, memory_value = limits["cpu"], limits["memory"]
+        cores = Decimal(cpu_value[:-1]) / 1000 if cpu_value.endswith("m") else Decimal(cpu_value)
+        size = re.fullmatch(r"(\d+(?:\.\d+)?)(Gi|Mi|Ki)?", memory_value)
+        if not size:
+            raise ValueError("Unsupported CI memory unit")
+        gib = Decimal(size[1]) / {None: 1073741824, "Ki": 1048576, "Mi": 1024, "Gi": 1}[size[2]]
+        if not cores.is_finite() or cores <= 0 or gib <= 0:
+            raise ValueError("Invalid CI execution resources")
+        rate += cores * rates["cpu"] + gib * rates["memory"]
+    if rate <= 0:
+        raise ValueError("Missing CI execution resources")
+    return rate
+
+
+def completed_execution_cost(reservation, execution, expected_name):
+    """Settle only a terminal one-task execution with retries disabled."""
+    if (execution.get("name") != expected_name or execution.get("taskCount") != 1
+            or execution.get("runningCount", 0) != 0 or execution.get("retriedCount", 0) != 0
+            or execution.get("template", {}).get("maxRetries") != 0
+            or sum(execution.get(k, 0) for k in ("succeededCount", "failedCount", "cancelledCount")) != 1):
+        return None
+    seconds = elapsed(execution.get("startTime"), execution.get("completionTime"))
+    if seconds is None:
+        return None
+    # Include the observed execution lifetime and Cloud Run's one-minute
+    # minimum. This is a conservative realized compute estimate, not an
+    # invoice charge; startup/teardown within that lifetime are included.
+    billed_seconds = max(60, math.ceil(seconds))
+    rate = execution_rate(execution, reservation)
+    return {"reservation": reservation, "actual_micros": math.ceil(rate * billed_seconds),
+            "execution": expected_name, "billed_seconds": billed_seconds,
+            "rate_micros_per_second": str(rate), "basis": "cloud_run_terminal_execution"}
+
+
+def budget_execution_cost(token, reservation):
+    key = quote(execution_key(reservation["repository_id"], reservation["job_id"]), safe="")
+    try:
+        receipt = api(f"https://storage.googleapis.com/storage/v1/b/{BUCKET}/o/{key}?alt=media", token)
+        if any(receipt.get(field) != reservation[field] for field in ("repository_id", "job_id", "attempt")):
+            return None
+        profile, execution = reservation["profile"], receipt.get("execution")
+        if receipt.get("runner_profile") != profile or not execution_path(execution, profile):
+            return None
+        # A field mask avoids acquiring or logging any per-run runner config.
+        fields = urlencode({"fields": "name,startTime,completionTime,taskCount,runningCount,succeededCount,"
+                                      "failedCount,cancelledCount,retriedCount,template(maxRetries,containers(resources(limits)))"})
+        evidence = api(f"https://run.googleapis.com/v2/{execution}?{fields}", token)
+        return completed_execution_cost(reservation, evidence, execution)
+    except HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+def settle_budget(token, prefix, candidates, checkpoint=False):
+    """Append a single atomic settlement record, consuming pending entries once."""
+    for _ in range(20):
+        sequence, last = budget_tail(token, prefix)
+        pending = budget_pending(token, prefix, sequence, last)
+        last = last or {"days": {}, "monthly_micros": 0}
+        days, monthly = dict(last["days"]), last["monthly_micros"]
+        settled = []
+        for candidate in candidates:
+            reservation = candidate["reservation"]
+            key = reservation_key(reservation)
+            if pending.get(key) != reservation:
+                continue
+            actual = candidate["actual_micros"]
+            if type(actual) is not int or actual < 0:
+                raise ValueError("Invalid CI realized compute")
+            adjustment = actual - reservation["reservation_micros"]
+            day = reservation["day"]
+            days[day] += adjustment
+            monthly += adjustment
+            settled.append({**reservation, **{k: v for k, v in candidate.items() if k != "reservation"},
+                            "adjustment_micros": adjustment})
+            del pending[key]
+        if not settled and not (checkpoint and "pending" not in last and sequence):
+            return []
+        # Validate before publishing the next immutable state.
+        day = datetime.now(timezone.utc).date().isoformat()
+        totals = budget_totals(days, monthly, pending, day)
+        record = {"sequence": sequence + 1, "day": day, "days": days, "monthly_micros": monthly,
+                  "pending": pending, "settlements": settled}
+        if budget_append(token, prefix, sequence + 1, record):
+            BUDGET_TAILS[prefix] = sequence + 1
+            log_json({"ci_event": "budget_settled", "scope": prefix.split("/")[1],
+                      "sequence": sequence + 1, "settlements": settled, **totals})
+            return settled
+    raise RuntimeError("CI budget ledger busy")
+
+
+def reconcile_budget(token, prefix, repo_id=None, job_id=None):
+    sequence, last = budget_tail(token, prefix)
+    pending = budget_pending(token, prefix, sequence, last)
+    candidates = [item for item in pending.values() if (repo_id is None or item["repository_id"] == repo_id)
+                  and (job_id is None or item["job_id"] == job_id)]
+    if not candidates:
+        return
+    completed, errors = [], 0
+    with ThreadPoolExecutor(max_workers=min(len(candidates), 8)) as pool:
+        for result in [pool.submit(budget_execution_cost, token, item) for item in candidates]:
+            try:
+                cost = result.result()
+                if cost is not None:
+                    completed.append(cost)
+            except Exception:
+                # Unavailable or invalid evidence keeps the full reservation.
+                errors += 1
+    if errors:
+        log_json({"ci_event": "budget_settlement_unavailable", "scope": prefix.split("/")[1],
+                  "execution_count": errors})
+    if completed:
+        settle_budget(token, prefix, completed)
+
+
+def reconcile_completed_job(token, repo_id, job_id):
+    scope = budget_scope(repo_id)
     if scope is None:
-        scope = BUDGET_POLICY.get("default")
+        return
+    now = datetime.now(timezone.utc)
+    months = {now.strftime("%Y-%m"), (now - timedelta(days=1)).strftime("%Y-%m")}
+    for month in months:
+        reconcile_budget(token, budget_prefix(scope, month), repo_id, job_id)
+
+
+def reserve_budget(token, repo_id, profile, timeout, job_id, attempt):
+    """Reserve maximum compute before launch; settle finished runners first."""
+    scope = budget_scope(repo_id)
     if scope is None:
         raise ValueError("CI spending policy is required for every enrolled repository")
     scope_name = scope["scope"]
-    if not re.fullmatch(r"[a-z0-9-]{1,40}", scope_name):
-        raise ValueError("Invalid CI budget scope")
-    day = datetime.now(timezone.utc).date().isoformat()
+    now = datetime.now(timezone.utc)
+    day = now.date().isoformat()
     daily_cap, daily_approval = effective_budget_limit(scope, "daily", day)
     monthly_cap, monthly_approval = effective_budget_limit(scope, "monthly", day[:7])
     pricing = BUDGET_POLICY["profiles"][profile]
@@ -211,37 +408,48 @@ def reserve_budget(token, repo_id, profile, timeout, job_id, attempt):
     if any(type(value) is not int or value <= 0 for value in (rate, seconds, buffer)):
         raise ValueError("Invalid CI budget runner profile")
     charge = rate * (max(seconds, 60) + buffer)
-    prefix = f"ci-budget-counters/{scope_name}/{day[:7]}"
+    prefix = budget_prefix(scope, day[:7])
+    # Also close late executions admitted just before a month boundary. The
+    # reservation and its realized charge stay on the original admission day.
+    previous_month = (now - timedelta(days=1)).strftime("%Y-%m")
+    if previous_month != day[:7]:
+        reconcile_budget(token, budget_prefix(scope, previous_month))
+    reconcile_budget(token, prefix)
     for _ in range(20):
         sequence, last = budget_tail(token, prefix)
+        pending = budget_pending(token, prefix, sequence, last)
         last = last or {"monthly_micros": 0, "days": {}}
-        total = last["monthly_micros"]
-        days = dict(last["days"])
-        today = days.get(day, 0)
-        if any(type(value) is not int or value < 0 for value in (today, total)):
-            raise ValueError("Invalid CI budget ledger total")
+        days, total = dict(last["days"]), last["monthly_micros"]
+        totals = budget_totals(days, total, pending, day)
+        today = totals["daily_micros"]
         blocked = [period for period, exceeded in (("daily", today + charge > daily_cap),
                                                       ("monthly", total + charge > monthly_cap)) if exceeded]
         allowed = not blocked
         if not allowed and scope.get("mode", "enforce") != "observe":
             log_json({"ci_event": "budget_denied", "scope": scope_name, "repository_id": repo_id,
                       "job_id": job_id, "attempt": attempt, "profile": profile,
-                      "reservation_micros": charge, "daily_micros": today,
-                      "monthly_micros": total, "daily_cap_micros": daily_cap,
-                      "monthly_cap_micros": monthly_cap, "blocked_by": "+".join(blocked)})
+                      "reservation_micros": charge, "daily_cap_micros": daily_cap,
+                      "monthly_cap_micros": monthly_cap, "blocked_by": "+".join(blocked), **totals})
             return False
-        days[day] = today + charge
         record = {"sequence": sequence + 1, "day": day, "days": days,
                   "monthly_micros": total + charge, "reservation_micros": charge,
                   "repository_id": repo_id, "job_id": job_id, "attempt": attempt,
-                  "profile": profile, "within_limit": allowed,
+                  "profile": profile, "within_limit": allowed, "unit_rates": configured_unit_rates(),
                   "daily_cap_micros": daily_cap, "monthly_cap_micros": monthly_cap,
                   "daily_approval": daily_approval, "monthly_approval": monthly_approval}
+        reservation = reservation_state(record)
+        key = reservation_key(reservation)
+        if key in pending:
+            raise ValueError("Duplicate CI budget reservation")
+        days[day] = today + charge
+        pending[key] = reservation
+        record["pending"] = pending
         if budget_append(token, prefix, sequence + 1, record):
             BUDGET_TAILS[prefix] = sequence + 1
-            log_json({"ci_event": "budget_reserved", "scope": scope_name, **record})
-            return True
-    # Contention and unavailable storage fail closed, before allocating compute.
+            log_json({"ci_event": "budget_reserved", "scope": scope_name,
+                      **{k: v for k, v in record.items() if k != "pending"},
+                      **budget_totals(days, total + charge, pending, day)})
+            return {"prefix": prefix, "reservation": reservation}
     raise RuntimeError("CI budget ledger busy")
 
 
@@ -359,6 +567,11 @@ def job_completion(event, secret=None):
                 cancel_completed_job(token, policy["id"], owner, job, secret, event.get("installation", {}).get("id"))
             except Exception as exc:
                 print(f"CI cancellation unavailable: {type(exc).__name__}", flush=True)
+        # The signed notification only wakes settlement; provider metadata supplies the cost.
+        try:
+            reconcile_completed_job(token, policy["id"], job_id)
+        except Exception as exc:
+            print(f"CI budget settlement unavailable: {type(exc).__name__}", flush=True)
         if not claim_key(token, f"stock-runner-admissions/{policy['id']}/{job_id}/completed"):
             return "duplicate completion"
         log_json(record)
@@ -390,6 +603,8 @@ def start(event, secret):
     github = app_token(secret, installation, policy["id"])
     runner = None
     submitted = False
+    launch_attempted = False
+    reservation = None
     try:
         root = f"{GITHUB}/repos/{owner}"
         run = api(f"{root}/actions/runs/{run_id}", github)
@@ -427,7 +642,8 @@ def start(event, secret):
         gcp = google_token()
         if not claim(gcp, policy["id"], job_id, attempt):
             return "duplicate"
-        if not reserve_budget(gcp, policy["id"], run_job, timeout, job_id, attempt):
+        reservation = reserve_budget(gcp, policy["id"], run_job, timeout, job_id, attempt)
+        if not reservation:
             return "CI budget exhausted; no runner launched"
         runner = api(f"{root}/actions/runners/generate-jitconfig", github, {
             "name": f"taikun-{job_id}-{attempt}",
@@ -441,6 +657,7 @@ def start(event, secret):
         # running. Do not start billable compute for a job that is already terminal.
         if api(f"{root}/actions/jobs/{job_id}", github).get("status") != "queued":
             return "job no longer queued"
+        launch_attempted = True
         operation = api(f"https://run.googleapis.com/v2/projects/{PROJECT}/locations/{REGION}/jobs/{run_job}:run",
                         gcp, {"overrides": overrides})
         submitted = True
@@ -476,6 +693,14 @@ def start(event, secret):
         print(f"Started {owner} run={run_id} job={job_id} attempt={attempt}", flush=True)
         return "started"
     finally:
+        # Only a definitely unsubmitted launch can settle at zero; an ambiguous
+        # Cloud Run POST retains the reservation until provider evidence arrives.
+        if isinstance(reservation, dict) and not launch_attempted:
+            try:
+                settle_budget(gcp, reservation["prefix"], [{"reservation": reservation["reservation"],
+                              "actual_micros": 0, "basis": "controller_no_launch_attempt"}])
+            except Exception as exc:
+                print(f"CI unused reservation settlement unavailable: {type(exc).__name__}", flush=True)
         if runner and not submitted:
             try:
                 api(f"{root}/actions/runners/{runner['runner']['id']}", github, method="DELETE")

@@ -30,6 +30,7 @@ def manifests(a, namespace, policies, budgets):
     # current gross Cloud Run Jobs list pricing.
     if a.cpu_rate <= 0 or a.memory_rate <= 0:
         raise ValueError("Positive whole-microdollar prices are required")
+    budgets["unit_rates"] = {"cpu": a.cpu_rate, "memory": a.memory_rate}
     budgets["profiles"] = {name: {"rate_micros_per_second": cpu*a.cpu_rate + ram*a.memory_rate,
                                   "timeout_seconds": duration, "startup_buffer_seconds": 120}
                            for name, (cpu, ram, duration) in profiles.items()}
@@ -95,6 +96,10 @@ def main():
         return
     def g(*args):
         return subprocess.check_output(["gcloud", *args, "--project", a.project, "--quiet"], text=True).strip()
+    role = "projects/" + a.project + "/roles/taikunCiExecutionRead"
+    execution_role = json.loads(g("iam", "roles", "describe", "taikunCiExecutionRead", "--format=json"))
+    if execution_role.get("includedPermissions") != ["run.executions.get"] or execution_role.get("deleted"):
+        raise ValueError("Create the exact CI execution-read role described in docs/setup.md")
     number = g("projects", "describe", a.project, "--format=value(projectNumber)")
     jobs, service = manifests(a, number, policies, budgets)
     with tempfile.TemporaryDirectory() as tmp:
@@ -104,6 +109,8 @@ def main():
             g("run", "jobs", "replace", str(path), "--region", a.region)
             g("run", "jobs", "add-iam-policy-binding", name, "--region", a.region,
               "--role=roles/run.jobsExecutorWithOverrides", f"--member=serviceAccount:{a.controller_service_account}")
+            g("run", "jobs", "add-iam-policy-binding", name, "--region", a.region,
+              f"--role={role}", f"--member=serviceAccount:{a.controller_service_account}")
         path = Path(tmp)/"service.json"
         path.write_text(json.dumps(service))
         g("run", "services", "replace", str(path), "--region", a.region)
