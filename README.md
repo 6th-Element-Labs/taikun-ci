@@ -35,23 +35,39 @@ Self-hosted runner minutes are free under [GitHub's current policy](https://docs
 
 ## Quick start
 
-1. Create a dedicated, billed GCP project and a private synthetic test repository. Copy the [example workflow](examples/private-ci.yml) and [test script](examples/ci/test.sh) into the private repository.
-2. Create a scoped GitHub App, generate its private key and webhook secret, and store them outside your checkout. Review the committed workflow blob.
-3. Run the installer, starting with its dry run. Add `--apply` to create resources in your selected project. Set the printed HTTPS URL in the App and qualify your first private PR.
+Install the 0.3 preview into an isolated Python environment with pipx (Python 3.11+). This preview is available from the GitHub release wheel. The unqualified PyPI installation command will be available after a publisher account is configured.
 
 ```bash
-git clone https://github.com/6th-Element-Labs/taikun-ci.git
-cd taikun-ci
-python3 install.py \
-  --project YOUR_CI_PROJECT \
-  --repo ORG/PRIVATE_REPO \
-  --workflow-sha REVIEWED_BLOB_SHA \
-  --app-secret-file "$HOME/private/ci-app.json" \
-  --config-dir "$HOME/private/taikun-ci-config" \
-  --daily-usd 5 --monthly-usd 50
+pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
 ```
 
-[Installation and qualification guide](docs/setup.md) includes the exact App permissions, supported settings, manual steps, and upgrade procedure. Installation uses a one-use Cloud Run image preparation job and immutable image digests. A local Docker daemon, persistent server, Kubernetes cluster and Cloud Build are unnecessary.
+1. Sign in to the official Google Cloud and GitHub CLIs using your own authorized account. Select an existing dedicated, billed GCP project. Create a **synthetic private repository** with Actions disabled. In its checkout, scaffold the stock example, then review and commit it.
+
+   ```bash
+   taikun-ci init
+   ```
+
+2. Run the guided installer. It prompts for your project and private repo, checks the exact committed workflow and opens a local browser page with the target and limits. You can also supply these directly or use a read-only `--plan`.
+
+   ```bash
+   taikun-ci setup
+   # or
+   taikun-ci setup --project YOUR_CI_PROJECT --repo ORG/PRIVATE_REPO --daily-usd 5 --monthly-usd 50
+   ```
+
+3. Approve the private GitHub App registration in GitHub and install it only on the named synthetic repository. The installer verifies the selected installation, creates the private CI resources and configures the webhook automatically. Review the completed configuration, enable the reviewed workflow with a zero hosted-usage budget, and qualify the first PR and merge group.
+
+[Installation and qualification guide](docs/setup.md) covers the guided steps, exact permissions, existing-App/manual installation, recovery, and budget settings. A local Docker daemon, persistent server, Kubernetes cluster and Cloud Build are unnecessary.
+
+## Use it from your AI agent
+
+The installed package includes a local stdio MCP server. Connect it to Codex on the same machine as your authenticated CLIs:
+
+```bash
+codex mcp add taikun-ci -- taikun-ci mcp
+```
+
+Ask your agent to check the project, start guided setup, inspect setup progress or verify a native private CI run. The browser approval keeps App credentials and cloud provisioning approval under your account. [MCP usage and tool reference](docs/mcp.md).
 
 ## Measured cost savings
 
@@ -75,13 +91,14 @@ The report uses Cloud Monitoring totals and exact execution receipts. Unattribut
 
 ## Scope and security
 
-This preview supports Linux x64 container-compatible jobs in private repositories with trusted contributors. The unit suite, installer dry run and mocked first-install orchestration are verified; qualify the complete setup with your own GitHub App in a fresh private CI project before using it as a release gate. GitHub's native merge queue requires an eligible GitHub plan. Keep your production credentials in separately protected delivery systems. For desktop installers, privileged container builds or hardware-dependent tests, use an appropriate separate qualified runner environment. Preserve all of your existing integration and security checks when migrating a repository.
+This preview supports Linux x64 container-compatible jobs in private repositories with trusted contributors. The package, loopback App-manifest flow with synthetic provider evidence, installer orchestration, and MCP protocol have been tested. A full live first installation in a fresh billed project still needs qualification before using the preview as a release gate. GitHub's native merge queue requires an eligible GitHub plan. Keep your production credentials in separately protected delivery systems. For desktop installers, privileged container builds or hardware-dependent tests, use an appropriate separate qualified runner environment. Preserve all of your existing integration and security checks when migrating a repository.
 
 Review [SECURITY.md](SECURITY.md) for identity boundaries, reporting and configuration requirements. The public distribution contains generic CI code, examples and anonymized cost measurements. Your CI configuration and evidence belong in private systems.
 
 ## Development
 
 ```bash
+python3 -m pip install -e .
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 

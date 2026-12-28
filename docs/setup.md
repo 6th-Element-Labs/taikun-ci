@@ -1,8 +1,41 @@
 # Install Taikun CI
 
-Start with a dedicated, billed Google Cloud project and one synthetic private GitHub repository. You need a working `gcloud` CLI, `gh` CLI, Python 3.10+ and an authorized installer identity. The resource-creation command uses the selected existing project. It creates three CI-only service accounts, one private registry, one private receipt bucket, one App secret, two runner jobs and one scale-to-zero webhook service.
+Start with a dedicated, billed Google Cloud project and one synthetic private GitHub repository. You need a working `gcloud` CLI, `gh` CLI, Python 3.11+ and an authorized installer identity. The resource-creation command uses the selected existing project. It creates three CI-only service accounts, one private registry, one private receipt bucket, one App secret, two runner jobs and one scale-to-zero webhook service.
 
-## Quick start
+## Guided setup (recommended)
+
+Install the package from the current [release](https://github.com/6th-Element-Labs/taikun-ci/releases):
+
+```bash
+pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
+```
+
+The `taikun-ci` command is also the entry point for the local MCP server. Package installation does not create cloud resources. PyPI publication is pending an authenticated publisher setup; use the release wheel for this preview.
+
+### 1. Prepare the synthetic repository
+
+Make a fresh private repository in your own GitHub account or organization, with Actions disabled. Clone it and run `taikun-ci init` from its checkout. The command copies the stock CI workflow and test script, refuses to overwrite existing files, and leaves source control to you. Review, commit and push the two files to the default branch. Use a synthetic repo for the first proof.
+
+### 2. Run a guided setup
+
+```bash
+taikun-ci setup --project YOUR_CI_PROJECT --repo ORG/PRIVATE_REPO --plan
+taikun-ci setup --project YOUR_CI_PROJECT --repo ORG/PRIVATE_REPO --daily-usd 5 --monthly-usd 50
+```
+
+The first command is a read-only preflight. The second validates the exact private repository, disabled Actions, committed stock workflow and existing billed project. For a customized workflow pass its explicitly reviewed blob SHA with `--workflow-sha`. For another region provide `--region`, `--cpu-rate` and `--memory-rate` for its current rates in whole microdollars per resource-second.
+
+A local loopback page displays the exact project, repo, workflow SHA and budget. Click **Review and create GitHub App** to submit the official GitHub App manifest. GitHub itself prompts you for App ownership and creation. Install the private App on **only the synthetic repository**. The installer verifies the actual installation and its complete selected repository list with a metadata-only short-lived token. The App's automatically generated private key and webhook secret stay in the local installer process and an owner-readable temporary file until uploaded directly to Secret Manager. After successful webhook verification, the temporary local copy is removed.
+
+The installer then creates the scoped service accounts, private registry, receipt bucket, two one-use runner profiles and scale-to-zero controller. It updates and reads back the GitHub App's actual Cloud Run HTTPS webhook URL. The App listens only for workflow-job events, and the controller verifies signatures, repo ID, workflow blob, labels and GitHub job identity. The runner carries no application role.
+
+Monitor progress with `taikun-ci status --project YOUR_CI_PROJECT`. If setup is interrupted, the command retains your private status and recoverable credential/configuration files in `~/.config/taikun-ci/YOUR_CI_PROJECT/`. Inspect that state and use the manual recovery steps below to finish the partially created resources. The guided first-install command refuses an existing installation rather than replacing a release controller. The local browser is needed for owner consent; for a headless host, use the existing-App manual installer with an already-authorized App secret file.
+
+### 3. Qualify private CI
+
+Configure a $0 GitHub Actions usage-blocking budget where supported by your plan, then enable the synthetic repo's reviewed Actions workflow. The App is now connected to the disposable runners. Open a PR and inspect its required check. Enable and exercise the native merge queue where supported by your GitHub plan. Run `taikun-ci verify --repo ORG/PRIVATE_REPO --run-id RUN_ID` to read the exact native result and verify private runner labels and an empty hosted-billing object. Complete the [qualification checklist](#end-to-end-qualification) before migrating a real release gate.
+
+## Existing-App or manual quick start
 
 ### 1. Prepare a private test repository
 

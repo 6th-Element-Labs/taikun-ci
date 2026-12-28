@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "taikun-ci"
+version = "0.3.0"
+description = "Budget-controlled disposable GitHub Actions runners on Google Cloud Run Jobs"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = ["mcp>=2.4.1,<3"]
+keywords = ["github-actions", "cloud-run", "ci", "finops", "mcp"]
+classifiers = ["Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Topic :: Software Development :: Build Tools"]
+
+[project.urls]
+Homepage = "https://github.com/6th-Element-Labs/taikun-ci"
+Documentation = "https://github.com/6th-Element-Labs/taikun-ci/blob/main/docs/setup.md"
+Issues = "https://github.com/6th-Element-Labs/taikun-ci/issues"
+
+[project.scripts]
+taikun-ci = "taikun_ci.cli:main"
+
+[tool.setuptools]
+packages = ["taikun_ci"]
+package-dir = {"taikun_ci" = "."}
+include-package-data = false
+
+[tool.setuptools.package-data]
+taikun_ci = ["prepare-images.py", "report-cost.py", "examples/private-ci.yml", "examples/ci/test.sh", "examples/repositories.json", "examples/budget.json"]
