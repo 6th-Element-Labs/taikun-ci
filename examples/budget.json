@@ -1,0 +1,7 @@
+{
+  "default": {
+    "scope": "all",
+    "daily_micros": 5000000,
+    "monthly_micros": 50000000
+  }
+}

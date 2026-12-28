@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+*.pem
+repositories.json
+budget.json
+!examples/repositories.json
+!examples/budget.json

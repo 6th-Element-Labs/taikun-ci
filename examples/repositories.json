@@ -1,0 +1,10 @@
+{
+  "example-org/example-private-repo": {
+    "id": 123456789,
+    "workflow_blobs": ["0000000000000000000000000000000000000000"],
+    "pr_admission_blobs": ["0000000000000000000000000000000000000000"],
+    "events": ["pull_request", "merge_group"],
+    "run_job": "taikun-ci-runner",
+    "pr_run_job": "taikun-ci-runner-pr"
+  }
+}

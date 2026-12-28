@@ -1,0 +1,59 @@
+name: Taikun private CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+permissions:
+  contents: read
+concurrency:
+  group: private-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  private-ci:
+    name: private-ci
+    runs-on: [self-hosted, taikun-cloud-run, "taikun-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact commit and temporary runner
+        env:
+          EXPECTED: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -n "$CLOUD_RUN_EXECUTION"
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          git cat-file -e "$BASE^{commit}"
+          MERGE_BASE=$(git merge-base HEAD "$BASE")
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git merge-base --is-ancestor "$BASE" HEAD
+          fi
+          git diff --check "$MERGE_BASE" HEAD
+          printf 'Commit %s\nBase %s\nTree %s\nCloud Run execution %s\n' "$EXPECTED" "$BASE" "$(git rev-parse 'HEAD^{tree}')" "$CLOUD_RUN_EXECUTION"
+      - name: Basic PR admission
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          MERGE_BASE=$(git merge-base HEAD "$PR_BASE")
+          git diff --check "$MERGE_BASE" HEAD
+          git diff --name-only --diff-filter=ACMR -z "$MERGE_BASE" HEAD | while IFS= read -r -d '' file; do
+            test ! -L "$file" || continue
+            case "$file" in
+              *.py) python3 -c 'import pathlib, sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], "exec")' "$file" ;;
+              *.sh) bash -n "$file" ;;
+              package.json|*/package.json) python3 -m json.tool "$file" >/dev/null ;;
+              *.mjs|*.cjs) node --check "$file" ;;
+            esac
+          done
+          echo 'Basic PR source checks passed. Full required suite executes on the native merge-group commit.'
+      - name: Run checks
+        if: github.event_name == 'merge_group'
+        run: bash ci/test.sh

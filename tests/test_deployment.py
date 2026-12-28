@@ -1,0 +1,47 @@
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), ROOT / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+deploy = load('deploy')
+report = load('report-cost')
+
+
+class DeploymentTest(unittest.TestCase):
+    def test_stock_jobs_have_no_retries_and_correct_pricing(self):
+        args = SimpleNamespace(project="demo", region="us-central1", bucket="private-receipts", cpu_rate=18, memory_rate=2,
+                               runner_image="example/runner@sha256:"+"a"*64, controller_image="example/controller@sha256:"+"b"*64,
+                               runner_service_account="runner@demo.iam.gserviceaccount.com", controller_service_account="controller@demo.iam.gserviceaccount.com",
+                               app_secret="private-app", secret_version=1)
+        repos = json.loads((ROOT/'examples/repositories.json').read_text())
+        limits = json.loads((ROOT/'examples/budget.json').read_text())
+        jobs, service = deploy.manifests(args, "123", repos, limits)
+        self.assertEqual(set(jobs), {"taikun-ci-runner", "taikun-ci-runner-pr"})
+        for job in jobs.values():
+            template = job["spec"]["template"]["spec"]
+            self.assertEqual(template["taskCount"], 1)
+            self.assertEqual(template["template"]["spec"]["maxRetries"], 0)
+            self.assertNotIn("volumes", template["template"]["spec"])
+        self.assertEqual(limits["profiles"]["taikun-ci-runner-pr"]["rate_micros_per_second"], 26)
+        self.assertEqual(service["spec"]["template"]["metadata"]["annotations"]["autoscaling.knative.dev/minScale"], "0")
+
+    def test_cost_allocation_keeps_unobserved_measurement(self):
+        rows = [{"execution":"runner-a", "profile":"runner", "cpu_weight":100, "memory_weight":200}]
+        actual = report.allocate(rows,{"runner-a":"example/private"},{"runner":150},{"runner":300},{"example/private"})
+        self.assertEqual(actual["example/private"]["cpu_seconds"],100)
+        self.assertEqual(actual["unattributed"]["cpu_seconds"],50)
+
+
+if __name__ == "__main__":
+    unittest.main()
