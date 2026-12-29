@@ -27,7 +27,7 @@ flowchart LR
 | Runner lifecycle | Scale to zero between jobs. One official GitHub runner per job. |
 | Spend control | Daily and monthly compute ceilings. Unused reservations are released after provider-confirmed completion. |
 | Native GitHub workflow | Standard PRs, required checks, job logs and merge queue. |
-| Less duplicate work | Basic checks on the PR. Full required suite once on the combined commit. |
+| Less duplicate work | With required merge queue enabled, basic checks on the PR and the full suite once on the combined commit. Other repositories run the full suite on the PR. |
 | Your infrastructure | Private repository access, narrowly scoped identities, private receipts and registry. |
 | Agent-neutral | Claude Code, Codex, Gemini, IDEs and ordinary GitHub CLI all use the same PR process. |
 
@@ -35,10 +35,10 @@ Self-hosted runner minutes are free under [GitHub's current policy](https://docs
 
 ## Quick start
 
-Install the 0.3 preview into an isolated Python environment with pipx (Python 3.11+). This preview is available from the GitHub release wheel. The unqualified PyPI installation command will be available after a publisher account is configured.
+Install Taikun CI into an isolated Python environment with pipx (Python 3.11+).
 
 ```bash
-pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
+pipx install taikun-ci
 ```
 
 1. Sign in to the official Google Cloud and GitHub CLIs using your own authorized account. Select an existing dedicated, billed GCP project. Create a **synthetic private repository** with Actions disabled. In its checkout, scaffold the stock example, then review and commit it.
@@ -55,7 +55,7 @@ pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.
    taikun-ci setup --project YOUR_CI_PROJECT --repo ORG/PRIVATE_REPO --daily-usd 5 --monthly-usd 50
    ```
 
-3. Approve the private GitHub App registration in GitHub and install it only on the named synthetic repository. The installer verifies the selected installation, creates the private CI resources and configures the webhook automatically. Review the completed configuration, enable the reviewed workflow with a zero hosted-usage budget, and qualify the first PR and merge group.
+3. Approve the private GitHub App registration in GitHub and install it only on the named synthetic repository. The installer verifies the selected installation, creates the private CI resources and configures the webhook automatically. Review the completed configuration, enable the reviewed workflow with a zero hosted-usage budget, and qualify the first PR. For repositories with native merge queues, configure the required queue before switching to merge-group-only full-suite execution.
 
 [Installation and qualification guide](docs/setup.md) covers the guided steps, exact permissions, existing-App/manual installation, recovery, and budget settings. A local Docker daemon, persistent server, Kubernetes cluster and Cloud Build are unnecessary.
 

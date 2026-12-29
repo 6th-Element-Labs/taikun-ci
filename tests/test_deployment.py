@@ -40,6 +40,31 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(limits["unit_rates"], {"cpu": 18, "memory": 2})
         self.assertEqual(service["spec"]["template"]["metadata"]["annotations"]["autoscaling.knative.dev/minScale"], "0")
 
+    def test_deploy_uses_stock_public_webhook_setting(self):
+        args = ["deploy.py", "--project", "demo", "--bucket", "private-receipts",
+                "--runner-service-account", "runner@demo.iam.gserviceaccount.com",
+                "--controller-service-account", "controller@demo.iam.gserviceaccount.com",
+                "--app-secret", "private-app", "--runner-image", "example/runner@sha256:"+"a"*64,
+                "--controller-image", "example/controller@sha256:"+"b"*64,
+                "--repositories", str(ROOT / "examples/repositories.json"),
+                "--budget", str(ROOT / "examples/budget.json"), "--apply"]
+
+        def result(command, **kwargs):
+            if command[1:4] == ["iam", "roles", "describe"]:
+                return json.dumps({"includedPermissions": ["run.executions.get"]})
+            if command[1:3] == ["projects", "describe"]:
+                return "123"
+            if command[1:4] == ["run", "services", "describe"]:
+                return "https://example.run.app"
+            return ""
+
+        with patch("sys.argv", args), patch.object(deploy.subprocess, "check_output", side_effect=result) as gcloud:
+            deploy.main()
+        commands = [call.args[0] for call in gcloud.call_args_list]
+        self.assertIn(["gcloud", "run", "services", "update", "taikun-ci-starter", "--region", "us-central1",
+                       "--no-invoker-iam-check", "--project", "demo", "--quiet"], commands)
+        self.assertFalse(any("--member=allUsers" in command for command in commands))
+
     def test_installer_only_accepts_private_repository_and_exact_blob(self):
         repo = {"id": 123, "full_name": "example/private", "private": True}
         blob = "a" * 40

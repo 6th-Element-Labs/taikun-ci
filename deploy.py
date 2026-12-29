@@ -114,9 +114,10 @@ def main():
         path = Path(tmp)/"service.json"
         path.write_text(json.dumps(service))
         g("run", "services", "replace", str(path), "--region", a.region)
-    # GitHub sends public HTTPS webhooks authenticated with the App HMAC key.
-    g("run", "services", "add-iam-policy-binding", "taikun-ci-starter", "--region", a.region,
-      "--member=allUsers", "--role=roles/run.invoker")
+    # The signed GitHub webhook needs public HTTPS transport. This stock
+    # Cloud Run setting also works with domain-restricted IAM sharing.
+    g("run", "services", "update", "taikun-ci-starter", "--region", a.region,
+      "--no-invoker-iam-check")
     print(g("run", "services", "describe", "taikun-ci-starter", "--region", a.region, "--format=value(status.url)") + "/github")
 
 

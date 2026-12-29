@@ -53,7 +53,7 @@ jobs:
               *.mjs|*.cjs) node --check "$file" ;;
             esac
           done
-          echo 'Basic PR source checks passed. Full required suite executes on the native merge-group commit.'
+          echo 'Basic PR source checks passed.'
       - name: Run checks
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || (github.event_name == 'pull_request' && vars.TAIKUN_CI_MERGE_QUEUE != 'true')
         run: bash ci/test.sh

@@ -69,7 +69,7 @@ def main():
         script = {"install": "install.py", "report": "report-cost.py", "deploy": "deploy.py", "prepare-images": "prepare-images.py"}[sys.argv[1]]
         raise SystemExit(subprocess.call([sys.executable, str(ROOT / script), *sys.argv[2:]]))
     parser = argparse.ArgumentParser(prog="taikun-ci", description=__doc__)
-    parser.add_argument("--version", action="version", version="Taikun CI 0.3.0")
+    parser.add_argument("--version", action="version", version="Taikun CI 0.3.1")
     sub = parser.add_subparsers(dest="command", required=True)
     setup = sub.add_parser("setup", help="Guided first installation with GitHub owner approval")
     add_target_options(setup)

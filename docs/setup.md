@@ -4,13 +4,13 @@ Start with a dedicated, billed Google Cloud project and one synthetic private Gi
 
 ## Guided setup (recommended)
 
-Install the package from the current [release](https://github.com/6th-Element-Labs/taikun-ci/releases):
+Install from PyPI with pipx:
 
 ```bash
-pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
+pipx install taikun-ci
 ```
 
-The `taikun-ci` command is also the entry point for the local MCP server. Package installation does not create cloud resources. PyPI publication is pending an authenticated publisher setup; use the release wheel for this preview.
+The `taikun-ci` command is also the entry point for the local MCP server. Package installation does not create cloud resources. Release wheels and checksums are also available on [GitHub Releases](https://github.com/6th-Element-Labs/taikun-ci/releases).
 
 ### 1. Prepare the synthetic repository
 
@@ -33,7 +33,7 @@ Monitor progress with `taikun-ci status --project YOUR_CI_PROJECT`. If setup is 
 
 ### 3. Qualify private CI
 
-Configure a $0 GitHub Actions usage-blocking budget where supported by your plan, then enable the synthetic repo's reviewed Actions workflow. The App is now connected to the disposable runners. Open a PR and inspect its required check. Enable and exercise the native merge queue where supported by your GitHub plan. Run `taikun-ci verify --repo ORG/PRIVATE_REPO --run-id RUN_ID` to read the exact native result and verify private runner labels and an empty hosted-billing object. Complete the [qualification checklist](#end-to-end-qualification) before migrating a real release gate.
+Configure a $0 GitHub Actions usage-blocking budget where supported by your plan, then enable the synthetic repo's reviewed Actions workflow. The App is now connected to the disposable runners. Open a PR and inspect its required check. The stock workflow runs the full suite on PRs by default. On an eligible repository, enable the required native merge queue and required `private-ci` check, then set the repository variable `TAIKUN_CI_MERGE_QUEUE=true` to run the basic PR check and full suite on merge groups. Exercise the native queue before relying on it. Run `taikun-ci verify --repo ORG/PRIVATE_REPO --run-id RUN_ID` to read the exact native result and verify private runner labels and an empty hosted-billing object. Complete the [qualification checklist](#end-to-end-qualification) before migrating a real release gate.
 
 ## Existing-App or manual quick start
 
@@ -74,7 +74,7 @@ This command is for a fresh dedicated project. If a partial install fails, keep 
 
 ### 4. Prove the first private run
 
-Set the printed `/github` URL in the App webhook settings and enable its workflow-job webhook. Enable Actions only in the synthetic private repo for the reviewed self-hosted workflow. Set a $0 usage-blocking GitHub Actions budget where your GitHub plan supports it. Open a PR, inspect its check, then enable and exercise the native merge queue (where supported by your plan). The full suite runs on the exact combined SHA.
+Set the printed `/github` URL in the App webhook settings and enable its workflow-job webhook. Enable Actions only in the synthetic private repo for the reviewed self-hosted workflow. Set a $0 usage-blocking GitHub Actions budget where your GitHub plan supports it. Open a PR, inspect its check, then enable and exercise the native merge queue (where supported by your plan). The full suite runs on each PR until the native merge queue is required and the repository variable `TAIKUN_CI_MERGE_QUEUE` is set to `true`. With the queue configured, it runs on the exact combined SHA.
 
 ```bash
 gh pr checks PR_URL --watch
@@ -164,7 +164,7 @@ python3 deploy.py --project "$PROJECT" --region "$REGION" --bucket "$BUCKET" \
   --repositories repositories.json --budget budget.json --apply
 ```
 
-Set the printed `/github` HTTPS URL as the App webhook URL and enable Actions for the reviewed private repo. The public endpoint strictly checks the HMAC before processing an event. The official runner registers one JIT runner per verified queued GitHub job. Enable only trusted self-hosted workflows / runner groups in GitHub, and set a $0 GitHub Actions usage-blocking budget. Generate a PR and confirm the native check completes. Its run timing endpoint should report no billable hosted runners. The required merge queue checks run the full suite on the combined commit. Use `gh pr checks PR_URL --watch` to see native results. For standard onboarding keep the same workflow structure and adapt test commands. Require the native check and queue (where available) on the protected branch when verified.
+Set the printed `/github` HTTPS URL as the App webhook URL and enable Actions for the reviewed private repo. The controller uses Cloud Run’s public HTTPS setting (`--no-invoker-iam-check`). The application checks the GitHub App HMAC before processing an event; runner jobs and secrets remain private. The official runner registers one JIT runner per verified queued GitHub job. Enable only trusted self-hosted workflows / runner groups in GitHub, and set a $0 GitHub Actions usage-blocking budget. Generate a PR and confirm the native check completes. Its run timing endpoint should report no billable hosted runners. The required merge queue checks run the full suite on the combined commit. Use `gh pr checks PR_URL --watch` to see native results. For standard onboarding keep the same workflow structure and adapt test commands. Require the native check and queue (where available) on the protected branch when verified.
 
 ## End-to-end qualification
 
@@ -173,7 +173,7 @@ Perform these checks on the isolated synthetic repository before adopting other 
 - Success and deliberate failure on pinned commits. A failed or missing merge check must block merging. Preserve the existing integration tests when migrating real repositories.
 - Cancel an active job and verify the exact Cloud Run execution terminates and the temporary registration is removed. Push a replacement commit and confirm stale results cannot merge it.
 - Use a tiny reservation limit allowing one job but not two. Deliver the first queued job and verify the `budget_reserved` receipt, successful GitHub job and `billable: {}` from the timing endpoint. While the first reservation is outstanding, queue a second job and verify `budget_denied`, no new execution and no passing check. After the first finishes, submit a fresh attempt and confirm `budget_settled` replaces the maximum reservation with the provider-derived runtime estimate. Cancel a denied run before retrying.
-- Lower cost without deleting any required tests. Use small PR admission and the full suite only on merge-group SHA. Compare Cloud Run vCPU/GiB allocated seconds and completed test counts for equivalent checks, and reconcile to the project invoice.
+- Lower cost without deleting any required tests. For repositories with a required native merge queue, use small PR admission and the full suite on the merge-group SHA. Keep full PR checks elsewhere. Compare Cloud Run vCPU/GiB allocated seconds and completed test counts for equivalent checks, and reconcile to the project invoice.
 
 You may add additional compatible job profiles for heavier or integration-test workloads. Pin the exact resources and timeouts, review their budget rates, and retain all application-specific requirements. Stock PostgreSQL can run as a sidecar for suites that require it. The public starter does not provide production delivery or AI provider credentials.
 

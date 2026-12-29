@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taikun-ci"
-version = "0.3.0"
+version = "0.3.1"
 description = "Budget-controlled disposable GitHub Actions runners on Google Cloud Run Jobs"
 readme = "README.md"
 requires-python = ">=3.11"

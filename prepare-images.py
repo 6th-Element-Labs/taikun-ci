@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-CLOUD_SDK = "gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:4b768590835bc785185ef864db87776ee5ac5cc520c6705632788b0a1e80db5f"
+PYTHON_BASE = "docker.io/library/python@sha256:b22e52bebdec5808415a214c52d9d46018095cdd48f998fb547ff481e5c8bbba"
 PLAYWRIGHT = "mcr.microsoft.com/playwright@sha256:d8e0bdf35da90942fc8f97a65fa7f1969200ccd916ec0fd78780d80d9b81e07b"
 CRANE_SHA = "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
 RUNNER_SHA = "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f"
@@ -21,6 +21,7 @@ def recipe(registry, tag, source):
     encoded = base64.b64encode(source).decode("ascii")
     source_sha = hashlib.sha256(source).hexdigest()
     return f'''set -euo pipefail
+command -v python3 curl openssl tar sha256sum >/dev/null
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -41,7 +42,7 @@ mkdir layer
 printf '%s' '{encoded}' | base64 -d > layer/starter.py
 printf '%s  layer/starter.py\\n' {source_sha} | sha256sum -c -
 tar --numeric-owner --owner=0 --group=0 -czf starter-layer.tgz -C layer starter.py
-./crane mutate --platform linux/amd64 --append starter-layer.tgz --tag {shlex.quote(registry+'/controller:'+tag)} {CLOUD_SDK}
+./crane mutate --platform linux/amd64 --append starter-layer.tgz --tag {shlex.quote(registry+'/controller:'+tag)} {PYTHON_BASE}
 printf 'Runner: %s\\nController: %s\\n' "$(./crane digest {shlex.quote(registry+'/runner:'+tag)})" "$(./crane digest {shlex.quote(registry+'/controller:'+tag)})"
 '''
 
@@ -73,7 +74,7 @@ def main():
     manifest = {"apiVersion": "run.googleapis.com/v1", "kind": "Job", "metadata": {"name": job, "namespace": number},
                 "spec": {"template": {"spec": {"taskCount": 1, "parallelism": 1, "template": {"spec": {
                     "serviceAccountName": a.builder_service_account, "timeoutSeconds": "900", "maxRetries": 0,
-                    "containers": [{"name": "prepare", "image": CLOUD_SDK, "command": ["/bin/bash"],"args": ["-c", script],
+                    "containers": [{"name": "prepare", "image": PYTHON_BASE, "command": ["/bin/bash"],"args": ["-c", script],
                                     "resources": {"limits": {"cpu": "2", "memory": "4Gi"}}}]}}}}}}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/"job.json"
