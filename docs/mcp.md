@@ -1,8 +1,9 @@
 # Use Taikun CI from Codex or another MCP client
 
-Taikun CI exposes a local standard MCP server in its Python package. It uses the same installer and GitHub verification functions as the CLI. Install the [release wheel](https://github.com/6th-Element-Labs/taikun-ci/releases) using Python 3.11 or later. Use your own already-authenticated `gh` and `gcloud` command-line tools on the host where MCP runs.
+Taikun CI exposes a local standard MCP server in its Python package. It uses the same installer and GitHub verification functions as the CLI. Install [Taikun CI from PyPI](https://pypi.org/project/taikun-ci/) using Python 3.11 or later. Use your own already-authenticated `gh` and `gcloud` command-line tools on the host where MCP runs.
 
 ```bash
+pipx install taikun-ci
 codex mcp add taikun-ci -- taikun-ci mcp
 ```
 
