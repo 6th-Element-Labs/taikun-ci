@@ -35,10 +35,10 @@ Self-hosted runner minutes are free under [GitHub's current policy](https://docs
 
 ## Quick start
 
-Install the 0.3 preview into an isolated Python environment with pipx (Python 3.11+). This preview is available from the GitHub release wheel. The unqualified PyPI installation command will be available after a publisher account is configured.
+Install Taikun CI into an isolated Python environment with pipx (Python 3.11+).
 
 ```bash
-pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
+pipx install taikun-ci
 ```
 
 1. Sign in to the official Google Cloud and GitHub CLIs using your own authorized account. Select an existing dedicated, billed GCP project. Create a **synthetic private repository** with Actions disabled. In its checkout, scaffold the stock example, then review and commit it.

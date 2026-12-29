@@ -4,13 +4,13 @@ Start with a dedicated, billed Google Cloud project and one synthetic private Gi
 
 ## Guided setup (recommended)
 
-Install the package from the current [release](https://github.com/6th-Element-Labs/taikun-ci/releases):
+Install from PyPI with pipx:
 
 ```bash
-pipx install https://github.com/6th-Element-Labs/taikun-ci/releases/download/v0.3.0-preview/taikun_ci-0.3.0-py3-none-any.whl
+pipx install taikun-ci
 ```
 
-The `taikun-ci` command is also the entry point for the local MCP server. Package installation does not create cloud resources. PyPI publication is pending an authenticated publisher setup; use the release wheel for this preview.
+The `taikun-ci` command is also the entry point for the local MCP server. Package installation does not create cloud resources. Release wheels and checksums are also available on [GitHub Releases](https://github.com/6th-Element-Labs/taikun-ci/releases).
 
 ### 1. Prepare the synthetic repository
 
