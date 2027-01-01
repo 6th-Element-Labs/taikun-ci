@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from . import guided, install, selector
+from . import guided, install, review, selector
 
 ROOT = Path(__file__).resolve().parent
 
@@ -88,6 +88,13 @@ def main():
     select.add_argument("--contract", required=True, type=Path)
     select.add_argument("--model", action="store_true", help="Use the configured subscription-only LiteLLM Codex relay")
     select.add_argument("--decision", type=Path, help="Replay a recorded model decision")
+    review_args = sub.add_parser("review", help="Review a pinned change against approved rules on demand")
+    review_args.add_argument("--directory", default=".")
+    review_args.add_argument("--base", required=True)
+    review_args.add_argument("--head", required=True)
+    review_args.add_argument("--rule", action="append", required=True)
+    review_args.add_argument("--context", action="append", default=[])
+    review_args.add_argument("--model", required=True)
     replay = sub.add_parser("replay", help="Compare recorded lane proposals with historical settled jobs")
     replay.add_argument("--observations", required=True, type=Path)
     replay.add_argument("--decisions", required=True, type=Path)
@@ -115,12 +122,14 @@ def main():
                 raise ValueError("Choose live model or recorded decision")
             result = selector.recommend(evidence) if args.model else selector.decide(evidence, json.loads(args.decision.read_text()) if args.decision else None)
             print(json.dumps(result, indent=2))
+        elif args.command == "review":
+            print(json.dumps(review.review(args.directory, args.base, args.head, args.rule, args.context, args.model), indent=2))
         elif args.command == "replay":
             print(json.dumps(selector.replay(json.loads(args.observations.read_text()), json.loads(args.decisions.read_text())), indent=2))
         elif args.command == "mcp":
             from .mcp_server import server
             server.run(transport="stdio")
-    except (ValueError, RuntimeError, OSError) as exc:
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Taikun CI: {exc}\n")
 
 

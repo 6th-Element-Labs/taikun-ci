@@ -140,3 +140,16 @@ taikun-ci select --base "$BASE_SHA" --head "$HEAD_SHA" --contract test-lanes.jso
 For optional model advice, configure a dedicated subscription-only LiteLLM gateway using [the official Codex subscription guide](https://docs.litellm.ai/docs/tutorials/openai_codex_byok). Use LiteLLM 1.109 or later, a signed-in Codex client, and a gateway virtual key restricted to subscription models. Keep API-backed fallbacks disabled. Set `LITELLM_PROXY_URL` and `LITELLM_PROXY_API_KEY` in the caller environment, then append `--model`. The caller explicitly chooses to send the pinned diff and reviewed context to that gateway. The default reports deterministic dependency selection and uses no model. Even with `--model`, no request is made if all lanes are already required. Model advice may add lanes, and cannot remove a dependency established by the reviewed contract. A recorded JSON decision can be replayed using `--decision`.
 
 Run `taikun-ci replay --observations observations.json --decisions decisions.json` to compare historical jobs with recorded proposals. Observations are a list of runs with `id`, `repository`, `base`, `head`, `billable` and `jobs` (each containing `lane`, `cost_micros`, `conclusion`). Decisions are a mapping from run ID to the JSON produced by `select`. Historical comparisons use observed job outcomes and settled compute costs, with missed failures and unknown cancelled outcomes reported separately. No recommendation can replace a required test or bypass the existing runner spending ledger.
+
+## On-demand rules review
+
+Point Taikun CI at an exact base and head in a checkout, with approved rule files tracked at the base. Use `--context` to include relevant source from the head.
+
+```sh
+taikun-ci review --base "$BASE_SHA" --head "$HEAD_SHA" \
+  --rule policy.md --context app/permissions.py --model "$SUBSCRIPTION_MODEL"
+```
+
+The CLI and `review_rules` MCP tool use your signed-in Codex client through a [subscription-only LiteLLM gateway](https://docs.litellm.ai/docs/tutorials/openai_codex_byok). Configure `LITELLM_PROXY_URL` and `LITELLM_PROXY_API_KEY` for that trusted gateway, with API fallbacks disabled. A request sends the pinned diff, selected rule files and optional context to the configured provider. Keep reports and input in private storage when reviewing private code.
+
+The report cites the rule and supporting code, records token usage and gives a verdict. Missing or unverifiable evidence yields `needs_evidence`. After a pass, Taikun runs Git's whitespace and conflict-marker check against the pinned diff. If a finding needs a behavior check, the report describes the evidence to collect. The preview never runs model-generated commands, provisions runners, posts a review, or creates GitHub gates. Subscription usage remains subject to your plan. The existing Cloud Run runner budget remains separate.
