@@ -7,7 +7,7 @@ import time
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import guided, install
+from . import guided, install, review
 from .cli import verify_run
 
 server = MCPServer("Taikun CI", instructions=(
@@ -59,3 +59,10 @@ def setup_status(project: str) -> dict:
 def verify_private_run(repo: str, run_id: int) -> dict:
     """Read native GitHub run results, private runner labels, exact SHA and hosted billing status."""
     return verify_run(repo, run_id)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+def review_rules(directory: str, base: str, head: str, rules: list[str], model: str,
+                 context: list[str] | None = None) -> dict:
+    """On explicit request, send pinned evidence to the configured subscription-only gateway and return one private report."""
+    return review.review(directory, base, head, rules, context or [], model)
