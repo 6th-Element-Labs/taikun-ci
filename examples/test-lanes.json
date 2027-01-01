@@ -1,0 +1,9 @@
+{
+  "full_on": [".github/*", "*lock*", "pyproject.toml"],
+  "context_files": [".github/workflows/private-ci.yml"],
+  "lanes": {
+    "unit": {"dependencies": ["src/*", "tests/unit/*"]},
+    "integration": {"mandatory": true, "dependencies": ["src/*", "tests/integration/*"]},
+    "browser": {"dependencies": ["web/*", "tests/browser/*"]}
+  }
+}

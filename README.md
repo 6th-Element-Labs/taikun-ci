@@ -126,3 +126,17 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
 The suite covers signed job admission, exact workflow pins, budget limits and race conditions, terminal cost settlement, cancellation and deployment configuration. The project is distributed under [Apache License 2.0](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Advisory test selection (preview)
+
+Taikun CI can inspect an exact Git diff and a reviewed dependency contract to recommend test lanes. The preview reports the model recommendation, deterministic required lanes and the unchanged enforced lane set. It never modifies GitHub checks or starts runners. Unknown changes require all lanes.
+
+Copy and adapt `examples/test-lanes.json` to the actual project and review its dependencies. Context files and test files are read from the pinned base commit; changed source comes from the exact base-to-head diff.
+
+```sh
+taikun-ci select --base "$BASE_SHA" --head "$HEAD_SHA" --contract test-lanes.json
+```
+
+For optional model advice, configure a dedicated subscription-only LiteLLM gateway using [the official Codex subscription guide](https://docs.litellm.ai/docs/tutorials/openai_codex_byok). Use LiteLLM 1.109 or later, a signed-in Codex client, and a gateway virtual key restricted to subscription models. Keep API-backed fallbacks disabled. Set `LITELLM_PROXY_URL` and `LITELLM_PROXY_API_KEY` in the caller environment, then append `--model`. The caller explicitly chooses to send the pinned diff and reviewed context to that gateway. The default uses no model. A recorded JSON decision can be replayed using `--decision`.
+
+Historical comparisons use observed job outcomes and settled compute costs, with missed failures and unknown cancelled outcomes reported separately. No recommendation can replace a required test or bypass the existing runner spending ledger.
