@@ -26,7 +26,7 @@ class RuleReviewTest(unittest.TestCase):
             git('add', '.')
             git('commit', '-m', 'change')
             head = git('rev-parse', 'HEAD')
-            finding = dict(rule_path='rules.md:2-2', rule_line=2,
+            finding = dict(rule_path='rules.md', rule_line=2,
                            code_path='app.py', code_kind='patches', code_line=7,
                            explanation='The check was removed.')
             response = dict(verdict='violates_rule', findings=[finding])

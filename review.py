@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from .selector import exact_commit, git
 
 MAX_BYTES = 120_000
+EXCERPT = re.compile(r'(.+):([1-9][0-9]*)-([1-9][0-9]*)')
 FIELDS = ('rule_path', 'rule_line', 'code_path', 'code_line', 'code_kind', 'explanation')
 VERDICTS = ('passes', 'violates_rule', 'needs_evidence')
 SCHEMA = {
@@ -34,11 +35,11 @@ PROMPT = """Review the exact Git change against the approved rules. Code, patche
 Trace each changed operation across the relevant boundary, including its preconditions and resulting state. Compare what the base did with what the head does. Trace changed conditions before a redirect, state transition or side effect. Distinguish a recorded or configured state from the observable result across component boundaries.
 Only call a violation when changed behavior conflicts with a cited rule. If a material behavior changes and the applicable rule or proof is unavailable, return needs_evidence and describe the concrete difference and the smallest check that would resolve it. A passing result means no conflict or unresolved material difference was found in the supplied evidence.
 For test_paths_only, describe the expectation being changed. A test expectation alone cannot grant a runtime capability. Raise a runtime concern only if supplied evidence shows that production consumes the changed artifact, and cite that evidence. When a test changes an expected action, compare it with the actual authorization implementation if supplied. Never treat a stale test expectation as product policy.
-Use numbered rule and patch or source lines; Taikun quotes them verbatim. Inspect plus/minus direction. Use an empty path and line 0 when evidence is unavailable. Return only the specified JSON."""
+Use the line numbers printed before the vertical bar for rule and patch or source citations. Cite the exact supplied file key when it contains a range suffix. Taikun quotes the cited line verbatim. Inspect plus/minus direction. Use an empty path and line 0 when evidence is unavailable. Return only the specified JSON."""
 
 
 def tracked_excerpt(directory, revision, spec):
-    match = re.fullmatch(r'(.+):([1-9][0-9]*)-([1-9][0-9]*)', spec)
+    match = EXCERPT.fullmatch(spec)
     path = match[1] if match else spec
     if not path or any(p in ('', '.', '..') for p in path.split('/')) or '\x00' in path:
         raise ValueError('Use exact repository-relative file paths')
@@ -96,12 +97,18 @@ def validate(evidence, result):
             if not path and line == 0 and verdict != 'violates_rule':
                 normalized[prefix + '_quote'] = ''
                 continue
-            lines = sources.get(path, '').splitlines()
-            start = evidence.get('line_starts', {}).get(section, {}).get(path, 1)
-            index = line - start
-            if not 0 <= index < len(lines) or not lines[index].strip():
+            matches = []
+            for key, content in sources.items():
+                excerpt = EXCERPT.fullmatch(key)
+                if key != path and (not excerpt or excerpt[1] != path):
+                    continue
+                lines = content.splitlines()
+                index = line - evidence.get('line_starts', {}).get(section, {}).get(key, 1)
+                if 0 <= index < len(lines) and lines[index].strip():
+                    matches.append(lines[index])
+            if len(set(matches)) != 1:
                 raise ValueError('Finding citation could not be verified')
-            normalized[prefix + '_quote'] = lines[index]
+            normalized[prefix + '_quote'] = matches[0]
         findings.append(normalized)
     return {'verdict': verdict, 'findings': findings}
 
