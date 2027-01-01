@@ -153,3 +153,13 @@ taikun-ci review --base "$BASE_SHA" --head "$HEAD_SHA" \
 The CLI and `review_rules` MCP tool use your signed-in Codex client through a [subscription-only LiteLLM gateway](https://docs.litellm.ai/docs/tutorials/openai_codex_byok). Configure `LITELLM_PROXY_URL` and `LITELLM_PROXY_API_KEY` for that trusted gateway, with API fallbacks disabled. A request sends the pinned diff, selected rule files and optional context to the configured provider. Keep reports and input in private storage when reviewing private code.
 
 The report resolves numbered citations to the exact rule and source text, records token usage and gives a verdict. Missing or unverifiable evidence yields `needs_evidence`. After a pass, Taikun runs Git's whitespace and conflict-marker check against the pinned diff. If a finding needs a behavior check, the report describes the evidence to collect. The preview never runs model-generated commands, provisions runners, posts a review, or creates GitHub gates. Subscription usage remains subject to your plan. The existing Cloud Run runner budget remains separate.
+
+For optional automatic context discovery, pass `--auto-context` to `review` or set it on the MCP tool. It selects small excerpts from the explicitly approved base rule files and searches the pinned head for related identifiers. The report lists what was discovered. This lexical search can miss dependencies; supply explicit excerpts when needed.
+
+For a one-off source check, create a temporary JSON plan with the exact base rule excerpt (`rule`, `rule_text`), a pinned head source excerpt (`source`), `predicate` equal to `contains` or `absent`, and the literal `value` to check. Run:
+
+```sh
+taikun-ci verify-once --base "$BASE_SHA" --head "$HEAD_SHA" --plan /tmp/check.json
+```
+
+Taikun checks that the rule citation exists, runs the predicate on disposable input and returns hashes and the observed result. The MCP `verify_once` tool accepts the same explicit plan. This verifies source facts only. It does not execute repository code or model-generated commands, prove runtime behavior, or launch an unmetered cloud job.

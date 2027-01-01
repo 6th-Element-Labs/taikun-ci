@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from . import guided, install, review, selector
+from . import guided, install, review, selector, verification
 
 ROOT = Path(__file__).resolve().parent
 
@@ -95,6 +95,12 @@ def main():
     review_args.add_argument("--rule", action="append", required=True, help="Approved base file or file:START-END")
     review_args.add_argument("--context", action="append", default=[], help="Head source file or file:START-END")
     review_args.add_argument("--model", required=True)
+    review_args.add_argument("--auto-context", action="store_true", help="Discover bounded rule excerpts and related source from pinned Git objects")
+    once = sub.add_parser("verify-once", help="Execute one disposable pinned-source predicate")
+    once.add_argument("--directory", default=".")
+    once.add_argument("--base", required=True)
+    once.add_argument("--head", required=True)
+    once.add_argument("--plan", type=Path, required=True)
     replay = sub.add_parser("replay", help="Compare recorded lane proposals with historical settled jobs")
     replay.add_argument("--observations", required=True, type=Path)
     replay.add_argument("--decisions", required=True, type=Path)
@@ -123,7 +129,9 @@ def main():
             result = selector.recommend(evidence) if args.model else selector.decide(evidence, json.loads(args.decision.read_text()) if args.decision else None)
             print(json.dumps(result, indent=2))
         elif args.command == "review":
-            print(json.dumps(review.review(args.directory, args.base, args.head, args.rule, args.context, args.model), indent=2))
+            print(json.dumps(review.review(args.directory, args.base, args.head, args.rule, args.context, args.model, args.auto_context), indent=2))
+        elif args.command == "verify-once":
+            print(json.dumps(verification.verify_once(args.directory, args.base, args.head, json.loads(args.plan.read_text())), indent=2))
         elif args.command == "replay":
             print(json.dumps(selector.replay(json.loads(args.observations.read_text()), json.loads(args.decisions.read_text())), indent=2))
         elif args.command == "mcp":

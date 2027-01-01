@@ -7,7 +7,7 @@ import time
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import guided, install, review
+from . import guided, install, review, verification
 from .cli import verify_run
 
 server = MCPServer("Taikun CI", instructions=(
@@ -63,6 +63,11 @@ def verify_private_run(repo: str, run_id: int) -> dict:
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 def review_rules(directory: str, base: str, head: str, rules: list[str], model: str,
-                 context: list[str] | None = None) -> dict:
+                 context: list[str] | None = None, auto_context: bool = False) -> dict:
     """On explicit request, send pinned evidence to the configured subscription-only gateway and return one private report."""
-    return review.review(directory, base, head, rules, context or [], model)
+    return review.review(directory, base, head, rules, context or [], model, auto_context)
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def verify_once(directory: str, base: str, head: str, plan: dict) -> dict:
+    """Run one explicit source predicate and discard temporary input. It never executes project code."""
+    return verification.verify_once(directory, base, head, plan)
