@@ -64,21 +64,30 @@ def collect(directory, base, head, contract):
             'contract_sha256': hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()}
 
 
-def decide(evidence, selection):
+def decide(evidence, selection=None):
     lanes = set(evidence['lanes'])
+    deterministic = set(evidence['required']) if evidence['complete'] else lanes
+    if not deterministic:
+        deterministic = lanes
+    if selection is None:
+        return {'base': evidence['base'], 'head': evidence['head'], 'contract_sha256': evidence['contract_sha256'],
+                'deterministic_lanes': sorted(deterministic), 'model_lanes': None,
+                'policy_lanes': sorted(deterministic), 'enforced_lanes': sorted(lanes),
+                'mode': 'advisory', 'reason': 'Reviewed dependency rules; no model request'}
     proposed = selection.get('lanes') if isinstance(selection, dict) else None
     if not evidence['complete'] or not isinstance(proposed, list) or not proposed or any(not isinstance(name, str) or name not in lanes for name in proposed):
         proposed = sorted(lanes)
-    protected = set(evidence['required']) | set(proposed)
+    protected = deterministic | set(proposed)
     return {'base': evidence['base'], 'head': evidence['head'], 'contract_sha256': evidence['contract_sha256'],
-            'model_lanes': sorted(set(proposed)), 'policy_lanes': sorted(protected),
+            'deterministic_lanes': sorted(deterministic), 'model_lanes': sorted(set(proposed)), 'policy_lanes': sorted(protected),
             'enforced_lanes': sorted(lanes), 'mode': 'advisory', 'reason': selection.get('reason', '') if isinstance(selection, dict) else ''}
 
 
 def recommend(evidence, runner='lite', timeout=180):
     """Use the documented LiteLLM Codex subscription relay with no API-key fallback."""
-    if not evidence['complete']:
-        return decide(evidence, {})
+    baseline = decide(evidence)
+    if set(baseline['deterministic_lanes']) == set(evidence['lanes']):
+        return baseline
     if not os.environ.get('LITELLM_PROXY_URL') or not os.environ.get('LITELLM_PROXY_API_KEY'):
         raise ValueError('Configure the subscription-only LiteLLM gateway first')
     url = os.environ['LITELLM_PROXY_URL']
@@ -111,9 +120,16 @@ def replay(observations, decisions):
             selected = set(decision.get('policy_lanes', names))
             if not selected or not selected <= names:
                 selected = names
+        pinned = decision.get('head') == run['head'] and decision.get('base') == run['base']
+        deterministic = set(decision.get('deterministic_lanes', names)) if pinned else names
+        if not deterministic or not deterministic <= names:
+            deterministic = names
+        deterministic_omitted = [job for job in jobs if job['lane'] not in deterministic]
         omitted = [job for job in jobs if job['lane'] not in selected]
         rows.append({'id': run['id'], 'repository': run['repository'], 'baseline_micros': sum(job['cost_micros'] for job in jobs),
                      'eligible_omitted_micros': sum(job['cost_micros'] for job in omitted),
+                     'deterministic_omitted_micros': sum(job['cost_micros'] for job in deterministic_omitted),
+                     'deterministic_missed_failures': [job['lane'] for job in deterministic_omitted if job['conclusion'] == 'failure'],
                      'missed_failures': [job['lane'] for job in omitted if job['conclusion'] == 'failure'],
                      'unknown_outcomes': [job['lane'] for job in omitted if job['conclusion'] not in ('success', 'failure')],
                      'realized_savings_micros': 0})
