@@ -26,11 +26,16 @@ class SelectorTest(unittest.TestCase):
             evidence = selector.collect(path, base, head, contract)
             self.assertIn('from shared import value', evidence['context']['test.py'])
             self.assertIn('+value = 2', evidence['diff'])
+            baseline = selector.decide(evidence)
+            self.assertEqual(baseline['deterministic_lanes'], ['a', 'b'])
+            self.assertIsNone(baseline['model_lanes'])
             result = selector.decide(evidence, {'lanes': ['c']})
             self.assertEqual(result['policy_lanes'], ['a', 'b', 'c'])
             self.assertEqual(selector.decide(evidence, {'lanes': ['unknown']})['enforced_lanes'], ['a', 'b', 'c'])
             contract['lanes']['a']['dependencies'] = ['unrelated']
-            self.assertEqual(selector.collect(path, base, head, contract)['required'], ['a', 'b', 'c'])
+            full = selector.collect(path, base, head, contract)
+            self.assertEqual(full['required'], ['a', 'b', 'c'])
+            self.assertIsNone(selector.recommend(full)['model_lanes'])
 
     def test_replay_never_counts_skipped_failures_as_real_savings(self):
         observation = {'id': '1', 'repository': 'example/private', 'head': 'h', 'base': 'b', 'billable': {}, 'jobs': [

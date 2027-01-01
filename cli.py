@@ -113,7 +113,7 @@ def main():
             evidence = selector.collect(args.directory, args.base, args.head, json.loads(args.contract.read_text()))
             if args.model and args.decision:
                 raise ValueError("Choose live model or recorded decision")
-            result = selector.recommend(evidence) if args.model else selector.decide(evidence, json.loads(args.decision.read_text()) if args.decision else {})
+            result = selector.recommend(evidence) if args.model else selector.decide(evidence, json.loads(args.decision.read_text()) if args.decision else None)
             print(json.dumps(result, indent=2))
         elif args.command == "replay":
             print(json.dumps(selector.replay(json.loads(args.observations.read_text()), json.loads(args.decisions.read_text())), indent=2))
