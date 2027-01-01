@@ -101,11 +101,24 @@ def run(policy, update, read, request_id, bound, window_bounds, invoke, notify, 
             if used + bound > limit:
                 shortages[label] = dict(used=used, remaining=max(0,limit-used), proposed_total=used+bound,
                                         expires=end.isoformat(), reset=end.isoformat())
+        # A completed call can take time to show up in the provider's meter.
+        # Keep its upper bound until the window actually resets.
+        floors = state.setdefault('floors', {})
+        next_floors = {}
         for key, w in snapshot.items():
             if w['reset'] <= now:
                 raise Held('Refresh quota')
-            pending = sum(c['windows'].get(key, 100) for c in calls.values() if 'end' not in c)
-            remaining = 100 - reserve - w['used'] - pending
+            prior = floors.get(key)
+            if prior and prior['reset'] > now:
+                if prior['reset'] != w['reset']:
+                    raise Held('Inconsistent window reset')
+                floor = max(prior['used'], w['used'])
+            else:
+                floor = w['used'] + sum(c['windows'].get(key, 100)
+                                        for c in calls.values() if 'end' not in c)
+            next_floors[key] = dict(used=floor + window_bounds[key], reset=w['reset'])
+            pending = floor - w['used']
+            remaining = 100 - reserve - floor
             if window_bounds[key] > remaining:
                 reset = datetime.fromtimestamp(w['reset'], timezone.utc).isoformat()
                 shortages[key] = dict(used=w['used'], pending=pending, remaining=max(0,remaining),
@@ -116,6 +129,7 @@ def run(policy, update, read, request_id, bound, window_bounds, invoke, notify, 
             fresh = notice not in alerts
             alerts[notice] = shortages
             return shortages, fresh
+        floors.update(next_floors)
         calls[request_id] = dict(start=now, tokens=bound, windows=window_bounds)
         return None, False
 

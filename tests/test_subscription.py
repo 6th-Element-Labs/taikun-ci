@@ -33,7 +33,7 @@ class SubscriptionTest(unittest.TestCase):
     def read(self, method):
         self.assertEqual(method, 'account/rateLimits/read')
         return dict(rateLimitsByLimitId=dict(codex={
-            key: dict(usedPercent=self.used, resetsAt=self.now + seconds)
+            key: dict(usedPercent=self.used, resetsAt=(self.now // seconds + 1) * seconds)
             for key, seconds in [('primary', 18000), ('secondary', 604800)]}))
 
     def complete(self):
@@ -132,6 +132,9 @@ class SubscriptionTest(unittest.TestCase):
         self.assertRaises(KeyError, self.request, 'missing', lambda:{})
         self.assertRaises(Held, self.request, 'after')
         settle(self.update, 'missing', 0, lambda:self.now)
+        # Zero token usage does not certify a percentage refund.
+        self.assertRaises(Held, self.request, 'after')
+        self.now += 604800
         self.request('after')
 
     def test_cloud_generation_race(self):
@@ -190,3 +193,43 @@ class SubscriptionTest(unittest.TestCase):
         self.assertRaises(Held,review,*args)
         self.assertEqual((len(sent),self.paid,self.calls),(1,0,1))
         self.assertEqual(sent[0]['inputs']['head'],head['sha'])
+
+    def test_reserve_100_parallel(self):
+        self.used=40
+        self.config.update(daily=500000,monthly=10000000)
+        self.bound=dict.fromkeys(self.bound,1)
+        release=threading.Event()
+        lock=threading.Lock()
+        counts=[0,0]
+        def reached(index):
+            with lock:
+                counts[index]+=1
+                if sum(counts)==100:release.set()
+        def invoke():
+            reached(0)
+            assert release.wait(15)
+            return self.complete()
+        def attempt(i):
+            try:self.request(str(i),invoke)
+            except Held:reached(1)
+        with ThreadPoolExecutor(100) as pool:
+            list(pool.map(attempt,range(100)))
+        print("Simulated windows 40% used; 1 point max; accepted, held",counts,flush=True)
+        self.assertEqual(counts,[10,90])
+
+    def test_missing_upper_bound(self):
+        self.used=0
+        self.bound=None
+        for i in range(100):
+            self.assertRaises(Held,self.request,str(i))
+        print("Unknown per-call bounds: attempted 100, invoked",self.calls,flush=True)
+        self.assertEqual(self.calls,0)
+
+    def test_delayed_reading(self):
+        self.used=49
+        self.bound=dict.fromkeys(self.bound,1)
+        self.request('first')
+        self.now+=1
+        self.assertRaises(Held, self.request, 'second')
+        print("Lag simulation: two unchanged 49% readings, admitted",self.calls,"hypothetical total",49+self.calls,flush=True)
+        self.assertLessEqual(49+self.calls,50)
