@@ -28,4 +28,4 @@ package-dir = {"taikun_ci" = "."}
 include-package-data = false
 
 [tool.setuptools.package-data]
-taikun_ci = ["prepare-images.py", "report-cost.py", "examples/private-ci.yml", "examples/ci/test.sh", "examples/repositories.json", "examples/budget.json"]
+taikun_ci = ["prepare-images.py", "report-cost.py", "examples/private-ci.yml", "examples/ci/test.sh", "examples/repositories.json", "examples/budget.json", "examples/test-lanes.json"]
