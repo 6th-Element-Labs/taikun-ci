@@ -88,6 +88,9 @@ def main():
     select.add_argument("--contract", required=True, type=Path)
     select.add_argument("--model", action="store_true", help="Use the configured subscription-only LiteLLM Codex relay")
     select.add_argument("--decision", type=Path, help="Replay a recorded model decision")
+    replay = sub.add_parser("replay", help="Compare recorded lane proposals with historical settled jobs")
+    replay.add_argument("--observations", required=True, type=Path)
+    replay.add_argument("--decisions", required=True, type=Path)
     sub.add_parser("mcp", help="Start the local stdio MCP server")
     for name, description in (("install", "Manual first installer"), ("deploy", "Deploy reviewed runner manifests"), ("prepare-images", "Prepare pinned images"), ("report", "Compute cost report")):
         sub.add_parser(name, help=description)
@@ -112,6 +115,8 @@ def main():
                 raise ValueError("Choose live model or recorded decision")
             result = selector.recommend(evidence) if args.model else selector.decide(evidence, json.loads(args.decision.read_text()) if args.decision else {})
             print(json.dumps(result, indent=2))
+        elif args.command == "replay":
+            print(json.dumps(selector.replay(json.loads(args.observations.read_text()), json.loads(args.decisions.read_text())), indent=2))
         elif args.command == "mcp":
             from .mcp_server import server
             server.run(transport="stdio")
