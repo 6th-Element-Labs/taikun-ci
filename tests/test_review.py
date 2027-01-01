@@ -26,15 +26,16 @@ class RuleReviewTest(unittest.TestCase):
             git('add', '.')
             git('commit', '-m', 'change')
             head = git('rev-parse', 'HEAD')
-            finding = dict(rule_path='rules.md', rule_quote='Only a person may send a payment.',
-                           code_path='app.py', code_quote='person_required = False',
+            finding = dict(rule_path='rules.md', rule_line=1,
+                           code_path='app.py', code_kind='patches', code_line=7,
                            explanation='The check was removed.')
             response = dict(verdict='violates_rule', findings=[finding])
             with patch.object(review, 'subscription_review', return_value=(response, {})):
                 report = review.review(root, base, head, ['rules.md'], model='demo')
                 self.assertEqual(report['verdict'], 'violates_rule')
                 self.assertEqual(report['checks'], {})
-                finding['rule_quote'] = 'A worker may send a payment.'
+                self.assertEqual(report['findings'][0]['rule_quote'], 'Only a person may send a payment.')
+                finding['rule_line'] = 2
                 self.assertEqual(review.review(root, base, head, ['rules.md'], model='demo')['verdict'], 'needs_evidence')
             with patch.object(review, 'subscription_review', return_value=(dict(verdict='passes', findings=[]), {})):
                 report = review.review(root, base, head, ['rules.md'], model='demo')
