@@ -143,7 +143,7 @@ Run `taikun-ci replay --observations observations.json --decisions decisions.jso
 
 ## On-demand rules review
 
-Point Taikun CI at an exact base and head in a checkout, with approved rule files tracked at the base. Use `--context` to include relevant source from the head.
+Point Taikun CI at an exact base and head in a checkout, with approved rule files tracked at the base. Use `--context` to include relevant source from the head. Append a range such as `policy.md:20-35` to either option to send a focused excerpt. Citations retain their original line numbers. Include the governing rule and the relevant caller or runtime implementation when the change crosses a boundary.
 
 ```sh
 taikun-ci review --base "$BASE_SHA" --head "$HEAD_SHA" \
