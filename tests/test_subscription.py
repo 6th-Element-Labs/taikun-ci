@@ -4,7 +4,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
-from taikun_ci.subscription import Held, run, settle, cloud_store
+from taikun_ci.subscription import Held, run, settle, cloud_store, unmetered
 from taikun_ci.advisory import review
 from urllib.error import HTTPError
 import hashlib
@@ -193,6 +193,12 @@ class SubscriptionTest(unittest.TestCase):
         self.assertRaises(Held,review,*args)
         self.assertEqual((len(sent),self.paid,self.calls),(1,0,1))
         self.assertEqual(sent[0]['inputs']['head'],head['sha'])
+        self.state = {}
+        config['subscription_limits'] = False
+        self.used = 99
+        self.bound = None
+        self.assertEqual(review(*args)['selected'],['test.py'])
+        self.assertEqual((len(sent),self.paid,self.calls),(2,0,2))
 
     def test_reserve_100_parallel(self):
         self.used=40
@@ -233,3 +239,9 @@ class SubscriptionTest(unittest.TestCase):
         self.assertRaises(Held, self.request, 'second')
         print("Lag simulation: two unchanged 49% readings, admitted",self.calls,"hypothetical total",49+self.calls,flush=True)
         self.assertLessEqual(49+self.calls,50)
+
+    def test_subscription_only_without_limits(self):
+        unmetered(self.update, 'first', self.complete)
+        self.assertRaises(Held, unmetered, self.update, 'first', self.complete)
+        self.assertEqual(self.state['calls']['first']['tokens'],40)
+        self.assertEqual(self.calls,1)

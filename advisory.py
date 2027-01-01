@@ -4,7 +4,7 @@ import hmac
 import json
 import re
 
-from .subscription import Held, run
+from .subscription import Held, run, unmetered
 
 
 def review(raw, signature, secret, config, github, update, read, transport, notify):
@@ -63,10 +63,13 @@ def review(raw, signature, secret, config, github, update, read, transport, noti
     request = dict(model=config['model'], messages=[dict(role='system', content=prompt),
                    dict(role='user', content=json.dumps(evidence))], max_tokens=config['max_output'],
                    response_format={'type':'json_object'})
-    tokens, percentages = transport.upper_bounds(request)
     key = f"{repo['id']}/{number}/{head}"
-    result = run(config, update, read, key, tokens, percentages,
-                 lambda: transport.complete(request), notify)
+    if config.get('subscription_limits') is False:
+        result = unmetered(update, key, lambda: transport.complete(request))
+    else:
+        tokens, percentages = transport.upper_bounds(request)
+        result = run(config, update, read, key, tokens, percentages,
+                     lambda: transport.complete(request), notify)
     answer = json.loads(result['choices'][0]['message']['content'])
     if not isinstance(answer.get('tests'), list) or any(t not in catalog for t in answer['tests']):
         raise Held('Invalid selection')
@@ -83,3 +86,49 @@ def review(raw, signature, secret, config, github, update, read, transport, noti
         github(name, f'actions/workflows/{workflow}/dispatches',
                dict(ref='main', inputs=dict(pr=str(number), head=head, tests=json.dumps(selected))))
     return dict(key=key, selected=selected, usage=result['usage'], reason=answer.get('reason'))
+
+
+class CodexSubscription:
+    """Execute on an isolated, trusted worker with a dedicated ChatGPT login."""
+    route = 'subscription-only'
+    retries = 0
+    fallbacks = ()
+
+    def __init__(self, home, executable):
+        self.home = home
+        self.executable = executable
+
+    def upper_bounds(self, request):
+        raise Held('No verified per-window upper bound')
+
+    def complete(self, request):
+        from pathlib import Path
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(HOME=directory, CODEX_HOME=str(self.home), PATH='/usr/local/bin:/usr/bin:/bin')
+            def cli(*args, data=None):
+                return subprocess.run([self.executable, *args], input=data, env=env, cwd=directory,
+                                      text=True, capture_output=True, timeout=180, check=True)
+
+            status = cli('login', 'status')
+            if 'Logged in using ChatGPT' not in (status.stdout + status.stderr):
+                raise Held('ChatGPT subscription login required')
+            output = Path(directory) / 'selection.json'
+            schema = Path(directory) / 'schema.json'
+            schema.write_text(json.dumps(dict(type='object', additionalProperties=False,
+                required=['tests', 'reason'], properties=dict(
+                    tests=dict(type='array', items=dict(type='string')), reason=dict(type='string')))))
+            response = cli('exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check',
+                           '--disable', 'shell_tool', '--disable', 'apps', '--sandbox', 'read-only',
+                           '-c', 'web_search="disabled"', '-c', 'forced_login_method="chatgpt"',
+                           '-m', request['model'], '--json', '--output-schema', str(schema),
+                           '-o', str(output), '-', data=json.dumps(request['messages']))
+            events = [json.loads(line) for line in response.stdout.splitlines()]
+            turns = [event['usage'] for event in events if event['type'] == 'turn.completed']
+            if len(turns) != 1:
+                raise Held('Missing or ambiguous usage')
+            return dict(usage=dict(prompt_tokens=turns[0]['input_tokens'],
+                                   completion_tokens=turns[0]['output_tokens']),
+                        choices=[dict(message=dict(content=output.read_text()))])

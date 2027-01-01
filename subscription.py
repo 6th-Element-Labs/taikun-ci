@@ -164,3 +164,21 @@ def settle(update, request_id, tokens, clock=time.time):
         state['last_settlement'] = clock()
         call.update(tokens=tokens, end=state['last_settlement'])
     update(finish)
+
+
+def unmetered(update, request_id, invoke):
+    """Account for a single subscription attempt without applying local token limits."""
+    def claim(state):
+        calls = state.setdefault('calls', {})
+        if request_id in calls:
+            raise Held('Duplicate request')
+        calls[request_id] = dict(start=time.time(), tokens=0, windows={}, unknown=True)
+
+    update(claim)
+    result = invoke()
+    usage = result['usage']
+    counts = [usage[k] for k in ('prompt_tokens', 'completion_tokens')]
+    if any(type(n) is not int or n < 0 for n in counts) or not sum(counts):
+        raise Held('Missing usage')
+    settle(update, request_id, sum(counts))
+    return result
